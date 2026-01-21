@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+pinecone
+sentence-transformers
+ollama
+python-dotenv
+pydantic
+pydantic-settings
+groq
+pypdf
+python-docx
+python-multipart
+aiofiles
