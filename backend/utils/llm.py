@@ -112,7 +112,7 @@ def _get_ollama_response(system_prompt: str, user_prompt: str) -> str:
 
 
 def _get_ollama_response_stream(system_prompt: str, user_prompt: str) -> Generator[str, None, None]:
-    """Streaming Ollama response"""
+    """Streaming Ollama response with deduplication"""
     try:
         stream = ollama.chat(
             model=OLLAMA_MODEL,
@@ -123,14 +123,16 @@ def _get_ollama_response_stream(system_prompt: str, user_prompt: str) -> Generat
             stream=True
         )
         
-        prev_chunk = ""
+        accumulated_text = ""
         for chunk in stream:
             if chunk.message.content:
                 content = chunk.message.content
-                # Deduplication: skip if this chunk is identical to previous
-                if content != prev_chunk:
-                    yield content
-                    prev_chunk = content
+                # Only yield new content that hasn't been seen before
+                if content not in accumulated_text:
+                    new_content = content[len(accumulated_text):] if accumulated_text else content
+                    if new_content:
+                        yield new_content
+                        accumulated_text = content
     except Exception as e:
         yield f"\n\n[Error: {str(e)}]"
 
@@ -175,9 +177,14 @@ def _get_groq_response_stream(system_prompt: str, user_prompt: str) -> Generator
             stream=True
         )
         
+        seen_content = ""
         for chunk in stream:
             if chunk.choices[0].delta.content:
-                yield chunk.choices[0].delta.content
+                content = chunk.choices[0].delta.content
+                # Skip if we've already seen this exact content
+                if content and content not in seen_content[-50:]:
+                    yield content
+                    seen_content += content
     except Exception as e:
         yield f"\n\n[Error: {str(e)}]"
 

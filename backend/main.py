@@ -107,7 +107,10 @@ async def chat_stream(query: ChatStreamQuery):
     """
     Streaming chat endpoint using Server-Sent Events.
     Returns sources first, then streams response text.
+    For Groq: Uses non-streaming then simulates streaming to avoid duplication bugs.
+    For Ollama: Uses native streaming.
     """
+    import asyncio
     
     async def generate():
         try:
@@ -120,13 +123,27 @@ async def chat_stream(query: ChatStreamQuery):
                 # Send sources first
                 yield f"data: {json.dumps({'type': 'sources', 'data': sources})}\n\n"
             
-            # Stream LLM response
-            for chunk in get_llm_response_stream(
-                query=query.message,
-                context=sources,
-                provider=query.provider
-            ):
-                yield f"data: {json.dumps({'type': 'text', 'data': chunk})}\n\n"
+            # For Groq: Use non-streaming to avoid duplication, then simulate streaming
+            if query.provider == "groq":
+                full_response = get_llm_response(
+                    query=query.message,
+                    context=sources,
+                    provider=query.provider
+                )
+                # Simulate streaming by sending words one at a time
+                words = full_response.split()
+                for i, word in enumerate(words):
+                    chunk = word + (" " if i < len(words) - 1 else "")
+                    yield f"data: {json.dumps({'type': 'text', 'data': chunk})}\n\n"
+                    await asyncio.sleep(0.02)  # Small delay for streaming effect
+            else:
+                # For Ollama: Use native streaming
+                for chunk in get_llm_response_stream(
+                    query=query.message,
+                    context=sources,
+                    provider=query.provider
+                ):
+                    yield f"data: {json.dumps({'type': 'text', 'data': chunk})}\n\n"
             
             # Send completion signal
             yield f"data: {json.dumps({'type': 'done'})}\n\n"
@@ -141,7 +158,7 @@ async def chat_stream(query: ChatStreamQuery):
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
         }
-    )
+    ) 
 
 
 # Add text knowledge
